@@ -1,5 +1,6 @@
 import { Archive, Bot, ChevronRight, FileText, Plug, Server, Sparkles, X } from 'lucide-react'
 import type { SapAdtConnectionView } from '../../../shared/sapAdt'
+import type { CompactionSettings } from '../../../shared/compaction'
 import type { ContextUsageRow } from '../lib/sessionContextUsage'
 import './SessionContextPanel.css'
 
@@ -15,6 +16,7 @@ interface SessionContextPanelProps {
   sapConnection: SapAdtConnectionView | null
   usage: ContextUsageRow[]
   budget: number
+  compactionSettings?: CompactionSettings
   covered: number
   contextDetail?: string
   contextError?: string | null
@@ -47,6 +49,7 @@ export function SessionContextPanel({
   sapConnection,
   usage,
   budget,
+  compactionSettings,
   covered,
   contextDetail,
   contextError,
@@ -264,6 +267,14 @@ export function SessionContextPanel({
               <p>Nenhum MCP vinculado.</p>
             )}
           </details>
+          {compactionSettings && (
+            <p>
+              {compactionSettings.automatic
+                ? `Compactação automática a partir de ${compactionSettings.triggerPercent}%.`
+                : 'Compactação automática desligada.'}{' '}
+              Mantém {compactionSettings.recentTurns} trocas recentes, além da solicitação atual.
+            </p>
+          )}
           {covered > 0 && (
             <p>{covered} mensagens antigas resumidas. Histórico original preservado.</p>
           )}
@@ -280,7 +291,7 @@ export function SessionContextPanel({
             disabled={compactDisabled || compacting}
           >
             <Archive size={13} />
-            {compacting ? 'Compactando…' : 'Compactar contexto'}
+            {compacting ? 'Compactando…' : 'Compactar contexto · /compact'}
           </button>
         </div>
       </details>

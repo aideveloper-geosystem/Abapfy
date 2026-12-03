@@ -21,6 +21,7 @@ export interface FileWorkspace {
   tools: WorkspaceTool[]
   restore: (progress: WorkProgress) => void
   coverage: () => string
+  active?: () => boolean
 }
 const pageSchema = z
   .object({

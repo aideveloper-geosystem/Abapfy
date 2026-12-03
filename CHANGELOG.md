@@ -6,6 +6,22 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-03
+
+### Ferramentas internas do Drive do cliente
+
+- Os agentes do chat agora têm ferramentas internas sob demanda para navegar, buscar, ler e escrever diretamente no Drive do cliente selecionado (`EFs`, `Programas`, `DTECs` e áreas customizadas), sem precisar fixar uma pasta manualmente:
+  - `workspace_list_tree` e `workspace_list_files` para explorar áreas, pastas, subpastas e filtrar arquivos por nome/caminho.
+  - `workspace_search_files` e `workspace_read_file` para busca em lote e leitura paginada completa (incluindo recuperação automática de `.docx`/`.pdf` legados).
+  - `workspace_create_folder` e `workspace_write_file` para criar pastas/subpastas e gravar ou atualizar documentações e códigos textuais (`.md`, `.txt`, `.abap`, `.cds`, `.sql`, `.json` etc.) com proteção contra sobrescrita acidental e arquivos binários.
+- Leituras locais do Drive executam em paralelo (até 4 por rodada) e arquivos textuais atualizados aparecem imediatamente na pré-visualização do Drive.
+
+### Interface do chat
+
+- Composer do chat levemente ampliado para facilitar a leitura, com seletores alinhados sem cortes de texto (`Cliente`, `Agente`, `Conexão SAP`, `Complexa` e `Modelo`).
+- Indicador de uso de contexto movido do input para o botão e a aba lateral **Contexto** (com exibição da regra de compactação automática e atalho `/compact`).
+- Seletor de fluxo removido da barra do input (os fluxos seguem gerenciados pela aba **Fluxos** e **Configurações**).
+
 ## [1.4.0] - 2026-11-27
 
 > Requer a migração `supabase/sql/048_private_chats_and_search.sql` aplicada no Supabase.

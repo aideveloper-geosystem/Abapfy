@@ -107,7 +107,12 @@ export function ToolActivityBadges({
                           <td>
                             {(
                               {
+                                list_tree: 'Estrutura do drive',
+                                list_files: 'Listar arquivos',
+                                search_files: 'Buscar no drive',
                                 read_file: 'Leitura',
+                                create_folder: 'Criar pasta',
+                                write_file: 'Gravar no drive',
                                 read_source: 'Leitura SAP',
                                 edit_source: 'Salvar inativo',
                                 preview_edits: 'Proposta',
@@ -127,6 +132,10 @@ export function ToolActivityBadges({
                                 activation_not_verified: 'Ativação não confirmada',
                                 read_complete: 'Leitura completa',
                                 read_partial: 'Leitura parcial',
+                                file_created: 'Arquivo criado',
+                                file_updated: 'Arquivo atualizado',
+                                folder_created: 'Pasta criada',
+                                folder_ready: 'Pasta pronta',
                                 pending: 'Pendente',
                                 done: 'Concluído',
                                 error: 'Erro',

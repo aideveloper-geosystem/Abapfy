@@ -26,6 +26,7 @@ const READ_TOOLS = new Set([
   'list_transports',
   'transport_details',
   'object_transport',
+  'list_tree',
   'read_file',
   'list_files',
   'search_files',

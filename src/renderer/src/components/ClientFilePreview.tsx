@@ -3,6 +3,7 @@ import mammoth from 'mammoth'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import pdfjsWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { supabase } from '@renderer/lib/supabaseClient'
+import { legacyExtraction } from '@renderer/lib/clientFolderContext'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl
 
@@ -73,16 +74,24 @@ function PdfPreview({ data }: { data: ArrayBuffer }): JSX.Element {
 export function ClientFilePreview({ file, onClose }: { file: ClientFileRecord; onClose: () => void }): JSX.Element {
   const [binary, setBinary] = useState<ArrayBuffer | null>(null)
   const [docxHtml, setDocxHtml] = useState<string | null>(null)
-  const [loading, setLoading] = useState(Boolean(file.storage_path))
-  const [error, setError] = useState<string | null>(null)
   const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
-  const text = binary && extension !== 'pdf' && extension !== 'docx'
-    ? new TextDecoder().decode(binary)
-    : file.content
+  const needsBinaryDownload =
+    Boolean(file.storage_path) &&
+    (extension === 'pdf' || extension === 'docx' || legacyExtraction(file.content))
+  const [loading, setLoading] = useState(needsBinaryDownload)
+  const [error, setError] = useState<string | null>(null)
+  const text =
+    binary && extension !== 'pdf' && extension !== 'docx'
+      ? new TextDecoder().decode(binary)
+      : file.content
 
   useEffect(() => {
     let active = true
-    if (!file.storage_path) return
+    if (!needsBinaryDownload || !file.storage_path) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
     void (async () => {
       const { data, error: downloadError } = await supabase.storage.from('client-files').download(file.storage_path!)
       if (downloadError) throw downloadError
@@ -96,7 +105,7 @@ export function ClientFilePreview({ file, onClose }: { file: ClientFileRecord; o
       if (active) setLoading(false)
     })().catch((cause: Error) => { if (active) { setError(cause.message); setLoading(false) } })
     return () => { active = false }
-  }, [file.storage_path, extension])
+  }, [file.storage_path, extension, needsBinaryDownload])
 
   const wordDocument = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><style>body{font:15px/1.55 Arial,sans-serif;max-width:800px;margin:32px auto;padding:0 28px;color:#1d2d3e;background:white}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:6px}pre{white-space:pre-wrap}</style><body>${docxHtml ?? ''}</body></html>`
 

@@ -39,9 +39,22 @@ export function workStep(tool: string, args: Record<string, unknown>, value: unk
   return {
     ...(validation?.status ? { validation: validation.status } : {}),
     tool,
-    ...(typeof r.path === 'string' ? { label: r.path } : {}),
+    ...(typeof r.path === 'string'
+      ? { label: r.path }
+      : typeof r.fileName === 'string'
+        ? { label: r.fileName }
+        : {}),
     target: String(
-      args.objectPath ?? args.fileId ?? args.request ?? args.pattern ?? args.query ?? tool
+      args.objectPath ??
+        args.fileId ??
+        args.request ??
+        args.pattern ??
+        args.path ??
+        args.name ??
+        args.nameQuery ??
+        args.query ??
+        args.module ??
+        tool
     ),
     status: String(
       r.status ??

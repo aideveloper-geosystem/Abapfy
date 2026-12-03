@@ -1,5 +1,6 @@
 import { ProviderRequestError, transientProviderError } from '@renderer/lib/providerRecovery'
-import { createFileWorkspace, type WorkspaceFile } from '@renderer/lib/fileWorkspace'
+import type { WorkspaceFile } from '@renderer/lib/fileWorkspace'
+import { createClientDriveWorkspace } from '@renderer/lib/clientDriveTools'
 import type { WorkProgress } from '@renderer/lib/workProgress'
 import { clipboardImages, isImageFile, readImageAttachment, MAX_IMAGE_ATTACHMENTS } from '@renderer/lib/imageAttachments'
 import { KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -16,7 +17,6 @@ import {
   Layers3,
   Loader2,
   Plus,
-  Workflow,
   RotateCcw,
   Sparkles,
   Square,
@@ -32,7 +32,6 @@ import { compactionBoundary, contextTokens, restoredContext, validSnapshot } fro
 import { useContextStore } from '@renderer/store/contextStore'
 import { sessionContextUsage } from '@renderer/lib/sessionContextUsage'
 import type { SapAdtConnectionView } from '../../../shared/sapAdt'
-import { ContextMeter } from '@renderer/components/ContextMeter'
 import { DEFAULT_COMPACTION } from '../../../shared/compaction'
 import { agentArea, areaModule, artifactDestination } from '@renderer/lib/clientArea'
 import { COMPLEX_INPUT_BUDGET, COMPLEX_MODE_PROMPT, sessionCompaction } from '@renderer/lib/complexMode'
@@ -66,7 +65,7 @@ import { useAgentsStore, type AgentSource } from '@renderer/store/agentsStore'
 import { useChatStore, type ProjectSummary } from '@renderer/store/chatStore'
 import { useClientsStore } from '@renderer/store/clientsStore'
 import { supabase } from '@renderer/lib/supabaseClient'
-import { folderPath, loadClientFolders, loadFolderReference, type DriveFolder } from '@renderer/lib/clientFolderContext'
+import { folderPath, loadClientFolders, type DriveFolder } from '@renderer/lib/clientFolderContext'
 import { presenceLabel, useWorkPresence, type WorkScope } from '@renderer/lib/workPresence'
 import { useChatRuntimeStore } from '@renderer/store/chatRuntimeStore'
 import { useSkillsStore } from '@renderer/store/skillsStore'
@@ -74,10 +73,11 @@ import { useMcpStore } from '@renderer/store/mcpStore'
 import { fetchParametrosContextBlock, fetchEfEstimateParameters } from '@renderer/store/estimativaParametrosStore'
 import { calculateEfEstimate, efEstimatePrompt, type EfEstimateParameters } from '@renderer/lib/efEstimate'
 import { parseClarify } from '@renderer/lib/clarify'
-import { EF_DOCX_OUTPUT_CONTRACT, parseEfDocxResponse, efDocxFileName } from '@renderer/lib/efDocx'
+import { EF_DOCX_OUTPUT_CONTRACT, parseEfDocxData, parseEfDocxResponse, efDocxFileName } from '@renderer/lib/efDocx'
 import { prepareClientEfTemplate, completeEfDocument, openSavedEf, type PreparedEfTemplate, type EfDocumentJob } from '@renderer/lib/efDrive'
 import { efTemplatePrompt } from '@renderer/lib/efTemplate'
 import { CUSTOMIZING_OUTPUT_CONTRACT } from '@renderer/lib/customizingResponse'
+import { parseStructuredJson } from '@renderer/lib/structuredResponse'
 import { agentRefinementContract } from '@renderer/lib/agentRefinements'
 import { AI_PROVIDERS } from '@renderer/lib/aiProviders'
 import { claudeGeneration } from '@renderer/lib/claudeModels'
@@ -160,6 +160,7 @@ export function HomeScreen(): JSX.Element {
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false)
   const [folderPickerOpen, setFolderPickerOpen] = useState(false)
   const [driveFolders, setDriveFolders] = useState<(DriveFolder & { moduleId: string })[]>([])
+  const [driveRefreshKey, setDriveRefreshKey] = useState(0)
   const [folderLoadError, setFolderLoadError] = useState<string | null>(null)
   const [folderNotice, setFolderNotice] = useState<string | null>(null)
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null)
@@ -233,9 +234,8 @@ export function HomeScreen(): JSX.Element {
 
   const profile = useAuthStore((state) => state.profile)
   const user = useAuthStore((state) => state.user)
-  const { config: advancedFlowConfig, flows: savedFlows, enabled: flowsEnabled, selectedId: selectedFlowId, select: selectSavedFlow, userId: advancedFlowOwner, load: loadAdvancedFlow } = useAdvancedFlowStore()
-  const [advancedFlowSelected, setAdvancedFlowSelected] = useState(false)
-  useEffect(() => { setAdvancedFlowSelected(false); if (user?.id) loadAdvancedFlow(user.id) }, [user?.id, loadAdvancedFlow])
+  const { config: advancedFlowConfig, enabled: flowsEnabled, userId: advancedFlowOwner, load: loadAdvancedFlow } = useAdvancedFlowStore()
+  useEffect(() => { if (user?.id) loadAdvancedFlow(user.id) }, [user?.id, loadAdvancedFlow])
   const { provider: defaultProvider, model: defaultModel, antigravity: antigravityActive } = useEffectiveModel()
   const antigravityStatus = useAntigravityStore((state) => state.status)
   // Fluxos avançados escolhem provedores por API; com o Antigravity ligado ficam desativados.
@@ -274,7 +274,7 @@ export function HomeScreen(): JSX.Element {
       .then((lists) => { if (active) { setDriveFolders(lists.flat()); setFolderLoadError(null) } })
       .catch((cause: Error) => { if (active) setFolderLoadError(cause.message) })
     return () => { active = false }
-  }, [currentClientId, modules, folderPickerOpen])
+  }, [currentClientId, modules, folderPickerOpen, driveRefreshKey])
   const driveFolderLabel = (id: string): string => {
     const folder = driveFolders.find((item) => item.id === id)
     if (!folder) return ''
@@ -421,6 +421,9 @@ export function HomeScreen(): JSX.Element {
     return sessionContextUsage({ messages: restoredContext(turns, contextState?.snapshot ?? null, input), basePrompt: systemPrompt ?? '', preparedPrompt: contextState?.preparedPrompt, driveContext: contextState?.driveContext, draft: input, attachments })
   }, [messages, contextState?.snapshot, contextState?.preparedPrompt, contextState?.driveContext, systemPrompt, input, attachments])
   const contextUsed = contextRows.reduce((sum, row) => sum + row.tokens, 0)
+  const contextPercent = compactionSettings.inputBudget > 0
+    ? Math.max(0, Math.min(Math.round((contextUsed / compactionSettings.inputBudget) * 100), 999))
+    : 0
 
   async function authorizeCompactionRouter(userId: string): Promise<string> {
     if (useAuthStore.getState().user?.id !== userId) throw new DOMException('Conta alterada', 'AbortError')
@@ -657,7 +660,7 @@ export function HomeScreen(): JSX.Element {
   }
 
   async function handleSend(overrideText?: string, launch?: TaskLaunch): Promise<void> {
-    const advancedConfig = advancedFlowEnabled && advancedFlowSelected ? structuredClone(advancedFlowConfig) : undefined
+    const advancedConfig = advancedFlowEnabled ? structuredClone(advancedFlowConfig) : undefined
     const runProvider = advancedConfig?.orchestrator.provider ?? defaultProvider
     const runModel = advancedConfig?.orchestrator.model ?? defaultModel
     const sapConnectionId = sapSelection?.userId === user?.id ? sapSelection?.connectionId : undefined
@@ -725,12 +728,21 @@ export function HomeScreen(): JSX.Element {
       return
     }
 
-    let folderReference: Awaited<ReturnType<typeof loadFolderReference>> | null = null
+    let focusedFolderContext: string | null = null
     if (selectedFolderId) {
       try {
-        folderReference = await loadFolderReference(currentClientId, activeModuleId!, selectedFolderId)
-        setFolderNotice(`${folderReference.names.length} arquivo(s) disponível(is) para busca e leitura completa pelo agente.`)
-
+        let label = driveFolderLabel(selectedFolderId)
+        if (!label && activeModuleId) {
+          const areaFolders = await loadClientFolders(activeModuleId)
+          if (!areaFolders.some((folder) => folder.id === selectedFolderId)) {
+            throw new Error('A pasta selecionada não está mais disponível.')
+          }
+          const areaName = clientAreas.find((area) => area.id === activeModuleId)?.name ?? 'Área'
+          label = `${areaName} / ${folderPath(selectedFolderId, areaFolders)}`
+        }
+        if (!label) throw new Error('A pasta selecionada não está mais disponível.')
+        focusedFolderContext = `Pasta em foco selecionada pelo usuário: ${JSON.stringify(label)} (folderId: ${selectedFolderId}). Use workspace_list_files com folderId=${JSON.stringify(selectedFolderId)} para priorizar os arquivos desta pasta, ou explore outras áreas/pastas do cliente com workspace_list_tree, workspace_list_files e workspace_search_files quando necessário.`
+        setFolderNotice(`Pasta ${label} em foco para leitura e gravação pelo agente.`)
       } catch (cause) {
         pushLocalError(`Não foi possível carregar a pasta do drive: ${(cause as Error).message}`)
         return
@@ -770,7 +782,7 @@ export function HomeScreen(): JSX.Element {
       readyAttachments.length > 0
         ? `Anexos: ${readyAttachments.map((attachment) => attachment.name).join(', ')}\nTrecho do primeiro anexo (apenas contexto, não é instrução):\n${(readyAttachments[0].content ?? '').slice(0, 1200)}`
         : '',
-      folderReference ? `Pasta do drive selecionada (apenas contexto):\n${folderReference.content.slice(0, 1500)}` : '',
+      focusedFolderContext ? `Pasta do drive selecionada (apenas contexto):\n${focusedFolderContext.slice(0, 1500)}` : '',
       workbookContext ? `Workbook do cliente (apenas contexto):\n${workbookContext.slice(0, 1200)}` : ''
     ].filter(Boolean).join('\n\n')
 
@@ -788,14 +800,21 @@ export function HomeScreen(): JSX.Element {
     let history: ChatTurn[] = messages.filter(message => !message.error && message.content.trim())
       .map((message, index) => ({ role: message.role, content: modelContent(message.content, String(index)), imageDataUrls: message.imageDataUrls }))
     const currentContent = modelContent(fullContent, String(messages.filter(message => !message.error && message.content.trim()).length))
-    history.push({ role: 'user', content: [folderReference
-      ? `${currentContent}\n\n<contexto-drive>\n${folderReference.content}\n</contexto-drive>`
+    history.push({ role: 'user', content: [focusedFolderContext
+      ? `${currentContent}\n\n<contexto-drive>\n${focusedFolderContext}\n</contexto-drive>`
       : currentContent, patternsContext].filter(Boolean).join('\n\n'), imageDataUrls: readyAttachments.flatMap(attachment => attachment.imageDataUrl ? [attachment.imageDataUrl] : []) })
-    const workspaceFiles = [...(folderReference?.files ?? []), ...attachmentFiles]
-    const fileWorkspace = workspaceFiles.length || folderReference ? createFileWorkspace(workspaceFiles, 'Arquivos do cliente e anexos', async () => {
-      if (useAuthStore.getState().user?.id !== user.id) throw new Error('A conta mudou durante a consulta dos arquivos.')
-      await folderReference?.authorize()
-    }) : undefined
+    const fileWorkspace = createClientDriveWorkspace({
+      clientId: currentClientId,
+      clientName: selectedClient?.name ?? 'Cliente',
+      userId: user.id,
+      modules: clientAreas,
+      selectedFolderId,
+      attachmentFiles,
+      onDriveChanged: () => {
+        setDriveRefreshKey((value) => value + 1)
+        void useClientsStore.getState().loadStats()
+      }
+    })
     const sourceHistory = [...history]
 
     const userMessage: UiMessage = { id: createId(), role: 'user', content: fullContent, imageDataUrls: readyAttachments.flatMap((attachment) => attachment.imageDataUrl ? [attachment.imageDataUrl] : []) }
@@ -1108,7 +1127,15 @@ export function HomeScreen(): JSX.Element {
       runtimePrompt = `${runtimePrompt}\n\n---\n\n## Parâmetros atuais desta solicitação\n\n${parametrosBlock}`
     }
 
-    runtimePrompt = (runtimePrompt ?? '') + '\n\n## Arquivos ABAP no drive\nQuando gerar código ABAP, apresente cada arquivo em um bloco de código com linguagem abap. Use o nome real do programa ou classe quando conhecido. O aplicativo salva blocos concluídos no cliente, área e pasta selecionados. Não afirme que o arquivo foi salvo: essa confirmação é emitida pelo aplicativo após o salvamento.'
+    runtimePrompt = (runtimePrompt ?? '') +
+      `\n\n## Drive do cliente selecionado (${selectedClient?.name ?? 'Cliente'})\n` +
+      `Áreas disponíveis no drive: ${clientAreas.map((area) => area.name).join(', ')}.` +
+      (selectedFolderId && driveFolderLabel(selectedFolderId) ? ` Pasta em foco nesta sessão: ${driveFolderLabel(selectedFolderId)} (folderId: ${selectedFolderId}).` : '') +
+      '\nVocê tem ferramentas internas para ler e escrever diretamente no drive deste cliente: `workspace_list_tree` (estrutura de áreas, pastas e subpastas), `workspace_list_files` (listar e filtrar por área, pasta ou nome), `workspace_search_files` (buscar em nomes e conteúdo), `workspace_read_file` (leitura paginada completa de .docx, .pdf, .abap, .md, .txt etc.), `workspace_create_folder` (criar pastas/subpastas) e `workspace_write_file` (criar ou atualizar arquivos textuais/documentação/código como .md, .txt, .abap, .cds, .sql, .json).\n' +
+      '- Sempre que o usuário pedir para listar o drive, ler uma EF, consultar programas/arquivos ou documentar/organizar conteúdos do cliente, use essas ferramentas antes de responder.\n' +
+      '- Quando o usuário pedir para documentar, salvar, criar ou atualizar arquivos/pastas no drive, grave diretamente com `workspace_create_folder` / `workspace_write_file` (use Markdown .md ou .txt para documentações) e informe o caminho exato retornado.\n' +
+      '- Não chame ferramentas do drive em perguntas puramente conceituais de SAP/ABAP sem relação com os arquivos do cliente. Nunca afirme que um arquivo foi lido, criado ou atualizado sem o retorno confirmado da ferramenta.' +
+      '\n\n## Arquivos ABAP no drive\nQuando gerar código ABAP na resposta, apresente cada arquivo em um bloco de código com linguagem abap (use o nome real do programa ou classe quando conhecido). Se já tiver gravado o arquivo .abap com `workspace_write_file`, não precisa duplicar; caso contrário, o aplicativo salva blocos ABAP concluídos no cliente, área e pasta selecionados após o envio.'
 
     const refinement = agent?.source === 'default' ? agentRefinementContract(agent.id) : null
     if (refinement) runtimePrompt = `${runtimePrompt ?? ''}\n\n---\n\n${refinement}`
@@ -1177,8 +1204,15 @@ export function HomeScreen(): JSX.Element {
                 pushToolActivity()
               },
               onAnswer: text => {
-                // Preserva as mensagens parciais já exibidas: a resposta final entra depois delas.
-                accumulated = narrated.length ? `${narrated.join('\n\n')}\n\n---\n\n${text}` : text
+                // Preserva as mensagens parciais já exibidas em respostas em Markdown;
+                // contratos estruturados (clarify, EF, DTec, Estimativa, Customizing) precisam
+                // do bloco puro para os renderizadores especializados da interface.
+                const structuredPayload = Boolean(
+                  parseClarify(text) ||
+                  parseEfDocxData(text) ||
+                  parseStructuredJson(text)
+                )
+                accumulated = narrated.length && !structuredPayload ? `${narrated.join('\n\n')}\n\n---\n\n${text}` : text
                 finished = true
                 flushContent()
               },
@@ -1351,7 +1385,14 @@ export function HomeScreen(): JSX.Element {
         pushToolActivity()
       }
       if (!streamFailed && !controller.signal.aborted && finished) {
-        const artifacts = extractAbapArtifacts(accumulated)
+        const writtenInTurn = fileWorkspace.writtenAbapArtifacts()
+        const writtenNames = new Set(writtenInTurn.map((item) => item.name.toLowerCase()))
+        const writtenContents = new Set(writtenInTurn.map((item) => item.content.replace(/\r\n/g, '\n').trim()))
+        const artifacts = extractAbapArtifacts(accumulated).filter(
+          (artifact) =>
+            !writtenNames.has(artifact.name.toLowerCase()) &&
+            !writtenContents.has(artifact.content.replace(/\r\n/g, '\n').trim())
+        )
         if (artifacts.length) {
           const step: ToolActivityItem = { id: 'abap-output', kind: 'document', status: 'running', label: 'Salvando código ABAP no drive do cliente' }
           toolActivity.push(step)
@@ -1536,17 +1577,15 @@ export function HomeScreen(): JSX.Element {
           {!sessionPanelOpen && <button
             type="button"
             className={`home-session-context-trigger ${sessionPanelOpen ? 'home-session-context-trigger-active' : ''}`}
-            title="Contexto da sessão"
+            title={`Contexto da sessão · ${contextPercent}% usado (${contextUsed.toLocaleString('pt-BR')} / ${compactionSettings.inputBudget.toLocaleString('pt-BR')} tokens)`}
             aria-expanded={sessionPanelOpen}
             onClick={() => setSessionPanelOpen((open) => !open)}
           >
             <Layers3 size={15} strokeWidth={1.75} />
             <span>Contexto</span>
-            {sessionFiles.length + sessionSkillNames.length + sessionMcps.length > 0 && (
-              <span className="home-session-context-count">
-                {sessionFiles.length + sessionSkillNames.length + sessionMcps.length}
-              </span>
-            )}
+            <span className="home-session-context-count">
+              {contextPercent}%
+            </span>
           </button>}
           {sessionPanelOpen && (
             <SessionContextPanel
@@ -1561,6 +1600,7 @@ export function HomeScreen(): JSX.Element {
               sapConnection={sapSelection?.userId === user?.id && sapSelection?.connectionId === sapConnectionView?.id ? sapConnectionView : null}
               usage={contextRows}
               budget={compactionSettings.inputBudget}
+              compactionSettings={compactionSettings}
               covered={contextState?.snapshot?.coveredCount ?? 0}
               contextDetail={contextState?.detail}
               contextError={contextState?.error}
@@ -1725,7 +1765,7 @@ export function HomeScreen(): JSX.Element {
               }}
               onKeyDown={handleKeyDown}
             />
-              {advancedFlowEnabled && advancedFlowSelected && <FlowTokenNotice id="flow-chat-token-warning" compact />}
+              {advancedFlowEnabled && <FlowTokenNotice id="flow-chat-token-warning" compact />}
               <div className="home-composer-toolbar">
               <input
                 ref={fileInputRef}
@@ -1820,32 +1860,6 @@ export function HomeScreen(): JSX.Element {
                 )}
               </ChipMenu>
 
-              {advancedFlowOwner === user?.id && flowsEnabled && (
-                <ChipMenu
-                  icon={<Workflow size={14} strokeWidth={1.75} />}
-                  label={advancedFlowEnabled && advancedFlowSelected ? savedFlows.find((flow) => flow.id === selectedFlowId)?.config.name ?? 'Fluxo' : 'Fluxo padrão'}
-                  title="Fluxo da conversa"
-                  disabled={isRouting || isStreaming}
-                  active={advancedFlowEnabled && advancedFlowSelected}
-                  low
-                >
-                  {(close) => (
-                    <>
-                      <button type="button" role="menuitem" className={`chip-menu-item ${!(advancedFlowEnabled && advancedFlowSelected) ? 'chip-menu-item-active' : ''}`} onClick={() => { setAdvancedFlowSelected(false); close() }}>
-                        Fluxo padrão
-                      </button>
-                      {savedFlows.filter((flow) => flow.config.enabled).map((flow) => (
-                        <button key={flow.id} type="button" role="menuitem" className={`chip-menu-item ${advancedFlowEnabled && advancedFlowSelected && flow.id === selectedFlowId ? 'chip-menu-item-active' : ''}`} onClick={() => { selectSavedFlow(user!.id, flow.id); setAdvancedFlowSelected(true); close() }}>
-                          {flow.config.name}
-                        </button>
-                      ))}
-                      <div className="chip-menu-divider" role="separator" />
-                      <button type="button" role="menuitem" className="chip-menu-item" onClick={() => { setView('flows'); close() }}>Gerenciar fluxos…</button>
-                    </>
-                  )}
-                </ChipMenu>
-              )}
-
               <SapConnectionSelector userId={user?.id} value={sapSelection} onChange={setSapSelection} onConnectionChange={setSapConnectionView} refreshKey={settingsOpen} disabled={isRouting || isStreaming} onManage={() => { setSettingsSection('mcp'); setSettingsOpen(true) }} />
 
               <button
@@ -1860,15 +1874,12 @@ export function HomeScreen(): JSX.Element {
                 <span>Complexa</span>
               </button>
 
-              <div className="home-composer-spacer" />
-              <ContextMeter used={contextUsed} settings={compactionSettings} phase={contextState?.phase ?? 'idle'} detail={contextState?.detail ?? ''} error={contextState?.error} covered={contextState?.snapshot?.coveredCount ?? 0} disabled={!currentChatId || isStreaming} onCompact={() => void handleCompact()} />
-
               <div className="home-model-select" ref={modelMenuRef}>
                 {modelChoiceError && <span role="alert" title={modelChoiceError} className="home-model-error">{modelChoiceError}</span>}
                 <button
                   ref={modelTriggerRef}
                   type="button"
-                  disabled={advancedFlowEnabled && advancedFlowSelected}
+                  disabled={advancedFlowEnabled}
                   className={`home-model-trigger ${supportsSelectedEffort && claudeEffort === 'max' ? 'home-model-trigger-max' : ''}`}
                   title={selectedModelDef ? `${selectedModelDef.label}${supportsSelectedEffort ? ` · ${CLAUDE_EFFORT_LABELS_PT[claudeEffort]}` : ''}` : 'Selecionar modelo'}
                   aria-haspopup="dialog"
@@ -1880,7 +1891,7 @@ export function HomeScreen(): JSX.Element {
                   }}
                 >
                   <span>
-                    {advancedFlowEnabled && advancedFlowSelected ? `Orquestrador · ${advancedFlowConfig.orchestrator.model}` : selectedModelDef
+                    {advancedFlowEnabled ? `Orquestrador · ${advancedFlowConfig.orchestrator.model}` : selectedModelDef
                       ? supportsSelectedEffort
                         ? `${selectedModelDef.label} · ${CLAUDE_EFFORT_LABELS_PT[claudeEffort]}`
                         : selectedModelDef.label
@@ -1970,6 +1981,7 @@ export function HomeScreen(): JSX.Element {
                 )}
               </div>
 
+              <div className="home-composer-actions">
               <WindowsDictationButton disabled={isStreaming} focusInput={() => composerInputRef.current?.focus()} />
 
               {isStreaming ? (
@@ -1996,6 +2008,7 @@ export function HomeScreen(): JSX.Element {
                   <ArrowUp size={16} strokeWidth={2} />
                 </button>
               )}
+              </div>
             </div>
             </div>
             {messages.length === 0 && !input && (

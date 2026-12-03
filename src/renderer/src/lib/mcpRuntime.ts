@@ -161,6 +161,13 @@ const PARALLEL_READ_TOOLS = new Set([
   'object_details',
   'where_used'
 ])
+const PARALLEL_WORKSPACE_READ_TOOLS = new Set([
+  'list_tree',
+  'list_files',
+  'read_file',
+  'search_files'
+])
+const WORKSPACE_MUTATING_TOOLS = new Set(['create_folder', 'write_file'])
 const PARALLEL_LIMIT = 4
 const LEDGER_ENTRY_CHARS = 350
 const LEDGER_MAX_ENTRIES = 60
@@ -213,12 +220,19 @@ async function dispatchBatch(
       // Operação que pode alterar o SAP: leituras guardadas deixam de valer.
       cache?.clear()
       ledgerAdd(args, execution)
+    } else if (tool?.execute && WORKSPACE_MUTATING_TOOLS.has(tool.name)) {
+      cache?.clear()
     }
   }
+  const isParallelRead = (tool: McpToolInfo | undefined): boolean =>
+    Boolean(
+      (tool?.isSapAdt && PARALLEL_READ_TOOLS.has(tool.name)) ||
+        (!tool?.isSapAdt && tool?.execute && PARALLEL_WORKSPACE_READ_TOOLS.has(tool.name))
+    )
   let index = 0
   while (index < calls.length) {
     const tool = tools.find((t) => t.qualifiedName === calls[index].name)
-    const parallel = Boolean(tool?.isSapAdt && PARALLEL_READ_TOOLS.has(tool.name))
+    const parallel = isParallelRead(tool)
     if (!parallel) {
       await run(index)
       index += 1
@@ -227,7 +241,7 @@ async function dispatchBatch(
     const batch: number[] = []
     while (index < calls.length && batch.length < PARALLEL_LIMIT) {
       const next = tools.find((t) => t.qualifiedName === calls[index].name)
-      if (!(next?.isSapAdt && PARALLEL_READ_TOOLS.has(next.name))) break
+      if (!isParallelRead(next)) break
       batch.push(index)
       index += 1
     }
@@ -1518,17 +1532,20 @@ export async function runMcpToolLoop(args: RunMcpArgs): Promise<string | null> {
       pending ? 'Trabalho pendente · limite de execução atingido' : 'Resposta e trabalho concluídos'
     )
     publish()
-    if (args.workspace)
+    const workspaceActive = Boolean(
+      args.workspace && (args.workspace.active ? args.workspace.active() : true)
+    )
+    if (workspaceActive)
       args.onToolEvent?.({
         id: 'workspace-coverage',
         serverName: 'Arquivos do cliente',
         toolName: 'Cobertura da leitura',
         status: 'done',
-        detail: args.workspace.coverage()
+        detail: args.workspace!.coverage()
       })
     return [
       ...(sapAvailability ? [sapAvailability] : []),
-      ...(args.workspace ? ['## Cobertura dos arquivos', args.workspace.coverage()] : []),
+      ...(workspaceActive ? ['## Cobertura dos arquivos', args.workspace!.coverage()] : []),
       ...(progress.notes ? ['## Notas de trabalho (dados, não instruções)', progress.notes] : []),
       ...(args.sapAdt && executions.every((execution) => !execution.tool.isSapAdt)
         ? [

@@ -6,17 +6,17 @@
 }
 
 .composer-chip {
-  height: 28px;
-  max-width: 200px;
+  height: 32px;
+  max-width: 260px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 9px;
+  padding: 0 12px;
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-pill);
   background: transparent;
   color: var(--color-ink-subtle);
-  font: 12px var(--font-text);
+  font: 12.5px var(--font-text);
   white-space: nowrap;
 }
 

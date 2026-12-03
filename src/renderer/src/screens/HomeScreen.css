@@ -1124,3 +1124,67 @@
 .home-context-hint { justify-content: center; max-width: 560px; }
 .home-readonly button, .home-context-hint button { padding: 6px 10px; border: 1px solid var(--color-hairline); border-radius: var(--radius-md); font-size: 12px; color: var(--color-primary); }
 .home-readonly button:disabled { opacity: 0.5; }
+
+/* ---- Round 5: roomier chat composer & uncut, readable selectors ---- */
+.home-messages-list { max-width: 980px; }
+.chat-message-user-content { font-size: 14.5px; }
+.home-composer,
+.home-main-empty .home-welcome { max-width: 900px; }
+.home-composer-card { padding: 16px 18px 12px; gap: 10px; }
+.home-composer-card .home-composer-input { min-height: 84px; font-size: 15.5px; line-height: 1.55; }
+.home-main:not(.home-main-empty) .home-composer-card .home-composer-input { min-height: 56px; font-size: 15px; line-height: 1.55; }
+.home-composer-card .home-composer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+  min-width: 0;
+}
+.home-composer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.home-composer-toolbar .chip-menu,
+.home-composer-toolbar .sap-connection-picker {
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.home-composer-toolbar .sap-connection-picker .chip-menu { width: auto; }
+.home-composer-toolbar .composer-chip,
+.home-composer-toolbar .home-model-trigger,
+.home-composer-toolbar .context-meter > summary,
+.home-composer-toolbar .home-complex-toggle {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+}
+.home-composer-toolbar .composer-chip { max-width: 260px; }
+.home-composer-toolbar .composer-chip-label { max-width: 210px; }
+.home-composer-toolbar .home-composer-icon-btn { width: 32px; height: 32px; }
+.home-composer-toolbar .home-composer-send { width: 34px; height: 34px; }
+
+/* Keep selector labels visible on laptop/desktop screens; collapse only below 430px. */
+@container (max-width: 740px) {
+  .home-composer-toolbar .composer-chip-low { padding: 0 12px; }
+  .home-composer-toolbar .composer-chip-low .composer-chip-label,
+  .home-composer-toolbar .composer-chip-low .composer-chip-caret,
+  .home-composer-toolbar .composer-chip-low-label { display: inline; }
+}
+@container (max-width: 500px) {
+  .home-composer-toolbar .composer-chip { padding: 0 12px; }
+  .home-composer-toolbar .composer-chip .composer-chip-label,
+  .home-composer-toolbar .composer-chip .composer-chip-caret { display: inline; }
+}
+@container (max-width: 430px) {
+  .home-composer-toolbar .composer-chip { padding: 0 10px; }
+  .home-composer-toolbar .composer-chip .composer-chip-label,
+  .home-composer-toolbar .composer-chip .composer-chip-caret,
+  .home-composer-toolbar .home-model-trigger > span { display: none; }
+}
