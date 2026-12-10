@@ -179,33 +179,32 @@ export function recalculateEstimate(
   }
 }
 
-function parseScenario(value: unknown): EstimateScenario | null {
-  if (!value || typeof value !== 'object') return null
-  const raw = value as Record<string, unknown>
-  if (typeof raw.total_horas !== 'number') return null
-  if (!Number.isFinite(raw.total_horas) || raw.total_horas < 0) return null
-
+function parseScenario(value: unknown): EstimateScenario {
+  // Lenient on purpose: the app recomputes hours from the registered parameters,
+  // so a model reply with missing/invalid hours must still render as cards.
+  const raw =
+    value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
   const distribuicaoRaw =
     raw.distribuicao && typeof raw.distribuicao === 'object'
       ? (raw.distribuicao as Record<string, unknown>)
       : {}
-  if (
-    Object.values(distribuicaoRaw).some(
-      (hours) => typeof hours !== 'number' || !Number.isFinite(hours) || hours < 0
-    )
-  )
-    return null
-
+  const hours = (item: unknown): number => {
+    const n = typeof item === 'string' ? Number(item.replace(',', '.')) : item
+    return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : 0
+  }
+  const distribuicao = {
+    analise_ef: hours(distribuicaoRaw.analise_ef),
+    espec: hours(distribuicaoRaw.espec),
+    codific: hours(distribuicaoRaw.codific),
+    testes: hours(distribuicaoRaw.testes),
+    outros: hours(distribuicaoRaw.outros)
+  }
+  const sum = Object.values(distribuicao).reduce((total, item) => total + item, 0)
+  const total = hours(raw.total_horas)
   return {
-    totalHoras: asNumber(raw.total_horas),
+    totalHoras: total || sum,
     multiplicador: asNumber(raw.multiplicador),
-    distribuicao: {
-      analise_ef: asNumber(distribuicaoRaw.analise_ef),
-      espec: asNumber(distribuicaoRaw.espec),
-      codific: asNumber(distribuicaoRaw.codific),
-      testes: asNumber(distribuicaoRaw.testes),
-      outros: asNumber(distribuicaoRaw.outros)
-    },
+    distribuicao,
     premissas: asStringArray(raw.premissas),
     riscos: asStringArray(raw.riscos)
   }
@@ -236,20 +235,30 @@ export function parseEstimateData(raw: string): EstimateData | null {
     const parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return null
 
-    const estimativasRaw = parsed.estimativas
-    if (!estimativasRaw || typeof estimativasRaw !== 'object') return null
-
+    const objetos = parseObjects(parsed.objetos_identificados)
+    // Identifica pelo formato: lista de objetos com tipo/complexidade (contrato do
+    // Estimador). Cenários ausentes viram zeros e são recalculados pelo app.
+    if (
+      !Array.isArray(parsed.objetos_identificados) ||
+      objetos.length === 0 ||
+      !parsed.objetos_identificados.some(
+        (item: unknown) =>
+          item && typeof item === 'object' && 'tipo' in item && 'complexidade' in item
+      )
+    )
+      return null
+    const estimativasRaw =
+      parsed.estimativas && typeof parsed.estimativas === 'object' ? parsed.estimativas : {}
     const agressiva = parseScenario(estimativasRaw.agressiva)
     const segura = parseScenario(estimativasRaw.segura)
     const tranquila = parseScenario(estimativasRaw.tranquila)
-    if (!agressiva || !segura || !tranquila) return null
 
     return {
       projeto: asString(parsed.projeto, 'Projeto'),
       versaoSap: asString(parsed.versao_sap, 'A CONFIRMAR'),
       cliente: asString(parsed.cliente, ''),
       complexidadeGeral: asString(parsed.complexidade_geral, 'A CONFIRMAR'),
-      objetosIdentificados: parseObjects(parsed.objetos_identificados),
+      objetosIdentificados: objetos,
       estimativas: { agressiva, segura, tranquila },
       notasGerais: asString(parsed.notas_gerais, '')
     }

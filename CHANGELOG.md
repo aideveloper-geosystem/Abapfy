@@ -6,6 +6,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-10
+
+### Correções
+
+- Estimador de Esforço: a resposta do agente voltava como JSON cru no chat quando os cenários (`estimativas`) vinham ausentes, sem `total_horas` ou com valores inválidos. O parser agora reconhece a resposta pelos objetos identificados, trata cenários ausentes como zero e o app recalcula as horas com os parâmetros do cliente, exibindo os cards normalmente.
+
 ## [1.4.1] - 2026-12-03
 
 ### Ferramentas internas do Drive do cliente
